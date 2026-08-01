@@ -17,6 +17,7 @@ type User struct {
 	Email        string             `bson:"email" json:"email"`
 	PasswordHash string             `bson:"passwordHash" json:"-"`
 	DisplayName  string             `bson:"displayName" json:"displayName"`
+	AvatarURL    string             `bson:"avatarUrl,omitempty" json:"avatarUrl,omitempty"`
 	Role         string             `bson:"role" json:"role"`
 	DeletedAt    *time.Time         `bson:"deletedAt,omitempty" json:"deletedAt,omitempty"`
 	CreatedAt    time.Time          `bson:"createdAt" json:"createdAt"`
@@ -36,6 +37,7 @@ type PublicUser struct {
 	ID          string     `json:"id"`
 	Email       string     `json:"email"`
 	DisplayName string     `json:"displayName"`
+	AvatarURL   string     `json:"avatarUrl,omitempty"`
 	Role        string     `json:"role"`
 	DeletedAt   *time.Time `json:"deletedAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -50,6 +52,7 @@ func (u User) Public() PublicUser {
 		ID:          u.ID.Hex(),
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
+		AvatarURL:   u.AvatarURL,
 		Role:        role,
 		DeletedAt:   u.DeletedAt,
 		CreatedAt:   u.CreatedAt,

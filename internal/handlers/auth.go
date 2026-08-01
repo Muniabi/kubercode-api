@@ -204,6 +204,58 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	})
 }
 
+type profileBody struct {
+	DisplayName *string `json:"displayName"`
+	AvatarURL   *string `json:"avatarUrl"`
+}
+
+func (h *AuthHandler) UpdateMe(c *gin.Context) {
+	userID, err := auth.UserIDFromContext(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	var body profileBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+		return
+	}
+
+	set := bson.M{"updatedAt": time.Now().UTC()}
+	if body.DisplayName != nil {
+		name := strings.TrimSpace(*body.DisplayName)
+		if name == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "displayName required"})
+			return
+		}
+		set["displayName"] = name
+	}
+	if body.AvatarURL != nil {
+		set["avatarUrl"] = strings.TrimSpace(*body.AvatarURL)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.Store.Users.UpdateOne(ctx, bson.M{"_id": userID}, bson.M{"$set": set})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "db error"})
+		return
+	}
+	if res.MatchedCount == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+
+	var user models.User
+	if err := h.Store.Users.FindOne(ctx, bson.M{"_id": userID}).Decode(&user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "db error"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": user.Public()})
+}
+
 func (h *AuthHandler) issueSession(c *gin.Context, user models.User) error {
 	access, accessExp, err := h.Auth.IssueAccess(user.ID, user.EffectiveRole())
 	if err != nil {

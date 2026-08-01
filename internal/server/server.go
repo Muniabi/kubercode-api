@@ -59,6 +59,7 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 		authed.Use(authSvc.Middleware())
 		{
 			authed.GET("/me", authH.Me)
+			authed.PATCH("/me", authH.UpdateMe)
 
 			admin := authed.Group("/admin")
 			admin.Use(auth.RequireAdmin())

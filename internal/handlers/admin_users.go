@@ -15,6 +15,7 @@ import (
 
 type userPatchBody struct {
 	DisplayName *string `json:"displayName"`
+	AvatarURL   *string `json:"avatarUrl"`
 	Role        *string `json:"role"`
 }
 
@@ -69,6 +70,9 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	set := bson.M{"updatedAt": time.Now().UTC()}
 	if body.DisplayName != nil {
 		set["displayName"] = strings.TrimSpace(*body.DisplayName)
+	}
+	if body.AvatarURL != nil {
+		set["avatarUrl"] = strings.TrimSpace(*body.AvatarURL)
 	}
 	if body.Role != nil {
 		role := strings.TrimSpace(*body.Role)
