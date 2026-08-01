@@ -1,0 +1,27 @@
+# Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Vendor (optional)
+/vendor/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+*.log
+.DS_Store
+
+# Leftover Node (should not exist)
+node_modules/
+dist/
