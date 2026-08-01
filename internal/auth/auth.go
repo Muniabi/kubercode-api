@@ -21,6 +21,7 @@ const (
 	AccessCookieName  = "access_token"
 	RefreshCookieName = "refresh_token"
 	ContextUserIDKey  = "userID"
+	ContextRoleKey    = "userRole"
 )
 
 type TokenPair struct {
@@ -32,6 +33,7 @@ type TokenPair struct {
 
 type AccessClaims struct {
 	UserID string `json:"uid"`
+	Role   string `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -65,10 +67,14 @@ func RandomToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-func (s *Service) IssueAccess(userID primitive.ObjectID) (string, time.Time, error) {
+func (s *Service) IssueAccess(userID primitive.ObjectID, role string) (string, time.Time, error) {
+	if role == "" {
+		role = "student"
+	}
 	exp := time.Now().UTC().Add(s.cfg.AccessTTL)
 	claims := AccessClaims{
 		UserID: userID.Hex(),
+		Role:   role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(exp),
 			IssuedAt:  jwt.NewNumericDate(time.Now().UTC()),
@@ -184,6 +190,22 @@ func (s *Service) Middleware() gin.HandlerFunc {
 			return
 		}
 		c.Set(ContextUserIDKey, claims.UserID)
+		role := claims.Role
+		if role == "" {
+			role = "student"
+		}
+		c.Set(ContextRoleKey, role)
+		c.Next()
+	}
+}
+
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, _ := c.Get(ContextRoleKey)
+		if role != "admin" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin only"})
+			return
+		}
 		c.Next()
 	}
 }
@@ -195,4 +217,13 @@ func UserIDFromContext(c *gin.Context) (primitive.ObjectID, error) {
 	}
 	s, _ := v.(string)
 	return primitive.ObjectIDFromHex(s)
+}
+
+func RoleFromContext(c *gin.Context) string {
+	v, _ := c.Get(ContextRoleKey)
+	s, _ := v.(string)
+	if s == "" {
+		return "student"
+	}
+	return s
 }

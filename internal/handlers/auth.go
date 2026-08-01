@@ -55,6 +55,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Email:        email,
 		PasswordHash: hash,
 		DisplayName:  name,
+		Role:         models.RoleStudent,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -98,6 +99,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	err := h.Store.Users.FindOne(ctx, bson.M{"email": email}).Decode(&user)
 	if err != nil || !auth.CheckPassword(user.PasswordHash, body.Password) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid email or password"})
+		return
+	}
+	if user.DeletedAt != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "account disabled"})
 		return
 	}
 
@@ -156,6 +161,11 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
 		return
 	}
+	if user.DeletedAt != nil {
+		h.Auth.ClearAuthCookies(c)
+		c.JSON(http.StatusForbidden, gin.H{"error": "account disabled"})
+		return
+	}
 
 	if err := h.issueSession(c, user); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not rotate tokens"})
@@ -183,6 +193,11 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		return
 	}
 
+	if user.DeletedAt != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "account disabled"})
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"authenticated": true,
 		"user":          user.Public(),
@@ -190,7 +205,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 }
 
 func (h *AuthHandler) issueSession(c *gin.Context, user models.User) error {
-	access, accessExp, err := h.Auth.IssueAccess(user.ID)
+	access, accessExp, err := h.Auth.IssueAccess(user.ID, user.EffectiveRole())
 	if err != nil {
 		return err
 	}

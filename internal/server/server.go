@@ -26,11 +26,13 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 
 	authSvc := auth.NewService(cfg)
 	authH := &handlers.AuthHandler{Store: store, Auth: authSvc}
+	tracksH := &handlers.TracksHandler{Store: store}
+	adminH := &handlers.AdminHandler{Store: store}
 
 	r.GET("/", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"name":    "kubercode-api",
-			"version": "0.2.0",
+			"version": "0.3.0",
 			"docs":    "/health",
 		})
 	})
@@ -50,18 +52,54 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 		v1.POST("/auth/logout", authH.Logout)
 		v1.POST("/auth/refresh", authH.Refresh)
 
+		v1.GET("/tracks", tracksH.ListPublic)
+		v1.GET("/tracks/:slug", tracksH.GetBySlug)
+
 		authed := v1.Group("")
 		authed.Use(authSvc.Middleware())
 		{
 			authed.GET("/me", authH.Me)
-		}
 
-		v1.GET("/tracks", func(c *gin.Context) {
-			c.JSON(http.StatusOK, gin.H{
-				"items":   []any{},
-				"message": "Tracks stub — empty list",
-			})
-		})
+			admin := authed.Group("/admin")
+			admin.Use(auth.RequireAdmin())
+			{
+				admin.GET("/stats", adminH.Stats)
+
+				admin.GET("/tracks", adminH.ListTracks)
+				admin.POST("/tracks", adminH.CreateTrack)
+				admin.GET("/tracks/:id", adminH.GetTrack)
+				admin.PATCH("/tracks/:id", adminH.UpdateTrack)
+				admin.DELETE("/tracks/:id", adminH.DeleteTrack)
+				admin.POST("/tracks/:id/restore", adminH.RestoreTrack)
+
+				admin.GET("/modules", adminH.ListModules)
+				admin.POST("/modules", adminH.CreateModule)
+				admin.GET("/modules/:id", adminH.GetModule)
+				admin.PATCH("/modules/:id", adminH.UpdateModule)
+				admin.DELETE("/modules/:id", adminH.DeleteModule)
+				admin.POST("/modules/:id/restore", adminH.RestoreModule)
+
+				admin.GET("/exercises", adminH.ListExercises)
+				admin.POST("/exercises", adminH.CreateExercise)
+				admin.GET("/exercises/:id", adminH.GetExercise)
+				admin.PATCH("/exercises/:id", adminH.UpdateExercise)
+				admin.DELETE("/exercises/:id", adminH.DeleteExercise)
+				admin.POST("/exercises/:id/restore", adminH.RestoreExercise)
+
+				admin.GET("/resources", adminH.ListResources)
+				admin.POST("/resources", adminH.CreateResource)
+				admin.GET("/resources/:id", adminH.GetResource)
+				admin.PATCH("/resources/:id", adminH.UpdateResource)
+				admin.DELETE("/resources/:id", adminH.DeleteResource)
+				admin.POST("/resources/:id/restore", adminH.RestoreResource)
+
+				admin.GET("/users", adminH.ListUsers)
+				admin.GET("/users/:id", adminH.GetUser)
+				admin.PATCH("/users/:id", adminH.UpdateUser)
+				admin.DELETE("/users/:id", adminH.DeleteUser)
+				admin.POST("/users/:id/restore", adminH.RestoreUser)
+			}
+		}
 	}
 
 	r.NoRoute(func(c *gin.Context) {

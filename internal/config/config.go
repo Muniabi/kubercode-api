@@ -7,22 +7,23 @@ import (
 )
 
 type Config struct {
-	Port            string
-	CORSOrigins     []string
-	MongoURI        string
-	MongoDB         string
-	JWTAccessSecret string
+	Port             string
+	CORSOrigins      []string
+	MongoURI         string
+	MongoDB          string
+	JWTAccessSecret  string
 	JWTRefreshSecret string
-	AccessTTL       time.Duration
-	RefreshTTL      time.Duration
-	CookieSecure    bool
+	AccessTTL        time.Duration
+	RefreshTTL       time.Duration
+	CookieSecure     bool
+	SeedOnBoot       bool
 }
 
 func Load() Config {
 	port := getenv("PORT", "4000")
 	originsRaw := getenv(
 		"CORS_ORIGINS",
-		"http://localhost:3001,http://localhost:3002",
+		"http://localhost:3001,http://localhost:3002,http://localhost:3003",
 	)
 
 	parts := strings.Split(originsRaw, ",")
@@ -44,6 +45,7 @@ func Load() Config {
 		AccessTTL:        parseDuration(getenv("ACCESS_TTL", "1h"), time.Hour),
 		RefreshTTL:       parseDuration(getenv("REFRESH_TTL", "168h"), 168*time.Hour),
 		CookieSecure:     strings.EqualFold(getenv("COOKIE_SECURE", "false"), "true"),
+		SeedOnBoot:       strings.EqualFold(getenv("SEED_ON_BOOT", "true"), "true"),
 	}
 }
 

@@ -11,10 +11,14 @@ import (
 )
 
 type Store struct {
-	Client *mongo.Client
-	DB     *mongo.Database
-	Users  *mongo.Collection
-	Tokens *mongo.Collection
+	Client    *mongo.Client
+	DB        *mongo.Database
+	Users     *mongo.Collection
+	Tokens    *mongo.Collection
+	Tracks    *mongo.Collection
+	Modules   *mongo.Collection
+	Exercises *mongo.Collection
+	Resources *mongo.Collection
 }
 
 func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
@@ -31,10 +35,14 @@ func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
 
 	database := client.Database(dbName)
 	store := &Store{
-		Client: client,
-		DB:     database,
-		Users:  database.Collection("users"),
-		Tokens: database.Collection("refresh_tokens"),
+		Client:    client,
+		DB:        database,
+		Users:     database.Collection("users"),
+		Tokens:    database.Collection("refresh_tokens"),
+		Tracks:    database.Collection("tracks"),
+		Modules:   database.Collection("modules"),
+		Exercises: database.Collection("exercises"),
+		Resources: database.Collection("resources"),
 	}
 
 	if err := store.ensureIndexes(ctx); err != nil {
@@ -69,9 +77,51 @@ func (s *Store) ensureIndexes(ctx context.Context) error {
 		return fmt.Errorf("refresh expiresAt TTL index: %w", err)
 	}
 
+	_, err = s.Tracks.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "slug", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	})
+	if err != nil {
+		return fmt.Errorf("tracks slug index: %w", err)
+	}
+
+	_, err = s.Modules.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "trackId", Value: 1}, {Key: "sortOrder", Value: 1}},
+	})
+	if err != nil {
+		return fmt.Errorf("modules trackId index: %w", err)
+	}
+
+	_, err = s.Exercises.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "moduleId", Value: 1}, {Key: "sortOrder", Value: 1}},
+	})
+	if err != nil {
+		return fmt.Errorf("exercises moduleId index: %w", err)
+	}
+
+	_, err = s.Resources.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "trackId", Value: 1}, {Key: "sortOrder", Value: 1}},
+	})
+	if err != nil {
+		return fmt.Errorf("resources trackId index: %w", err)
+	}
+
 	return nil
 }
 
 func (s *Store) Close(ctx context.Context) error {
 	return s.Client.Disconnect(ctx)
+}
+
+func NotDeletedFilter() bson.M {
+	return bson.M{
+		"$or": []bson.M{
+			{"deletedAt": bson.M{"$exists": false}},
+			{"deletedAt": nil},
+		},
+	}
+}
+
+func DeletedOnlyFilter() bson.M {
+	return bson.M{"deletedAt": bson.M{"$ne": nil}}
 }

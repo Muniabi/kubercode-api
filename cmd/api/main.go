@@ -9,6 +9,7 @@ import (
 
 	"github.com/Muniabi/kubercode-api/internal/config"
 	"github.com/Muniabi/kubercode-api/internal/db"
+	"github.com/Muniabi/kubercode-api/internal/seed"
 	"github.com/Muniabi/kubercode-api/internal/server"
 	"github.com/joho/godotenv"
 )
@@ -31,6 +32,14 @@ func main() {
 	defer func() {
 		_ = store.Close(context.Background())
 	}()
+
+	if cfg.SeedOnBoot {
+		seedCtx, seedCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := seed.Run(seedCtx, store); err != nil {
+			log.Printf("seed warning: %v", err)
+		}
+		seedCancel()
+	}
 
 	r := server.New(cfg, store)
 
