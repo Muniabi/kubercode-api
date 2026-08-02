@@ -14,11 +14,21 @@ import (
 )
 
 type exerciseBody struct {
-	ModuleID  string              `json:"moduleId"`
-	TrackID   string              `json:"trackId"`
-	Title     string              `json:"title"`
-	Type      models.ExerciseType `json:"type"`
-	SortOrder *int                `json:"sortOrder"`
+	ModuleID         string                     `json:"moduleId"`
+	TrackID          string                     `json:"trackId"`
+	Title            string                     `json:"title"`
+	Type             models.ExerciseType        `json:"type"`
+	SortOrder        *int                       `json:"sortOrder"`
+	Description      *string                    `json:"description"`
+	Article          *string                    `json:"article"`
+	Example          *string                    `json:"example"`
+	VideoURL         *string                    `json:"videoUrl"`
+	Materials        *[]models.ExerciseMaterial `json:"materials"`
+	Language         *string                    `json:"language"`
+	StarterCode      *string                    `json:"starterCode"`
+	SolutionFileName *string                    `json:"solutionFileName"`
+	Tests            *[]models.TestCase         `json:"tests"`
+	Hints            *[]string                  `json:"hints"`
 }
 
 func (h *AdminHandler) ListExercises(c *gin.Context) {
@@ -110,6 +120,36 @@ func (h *AdminHandler) CreateExercise(c *gin.Context) {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	if body.Description != nil {
+		ex.Description = *body.Description
+	}
+	if body.Article != nil {
+		ex.Article = *body.Article
+	}
+	if body.Example != nil {
+		ex.Example = *body.Example
+	}
+	if body.VideoURL != nil {
+		ex.VideoURL = *body.VideoURL
+	}
+	if body.Materials != nil {
+		ex.Materials = *body.Materials
+	}
+	if body.Language != nil {
+		ex.Language = *body.Language
+	}
+	if body.StarterCode != nil {
+		ex.StarterCode = *body.StarterCode
+	}
+	if body.SolutionFileName != nil {
+		ex.SolutionFileName = *body.SolutionFileName
+	}
+	if body.Tests != nil {
+		ex.Tests = *body.Tests
+	}
+	if body.Hints != nil {
+		ex.Hints = *body.Hints
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 	res, err := h.Store.Exercises.InsertOne(ctx, ex)
@@ -141,6 +181,36 @@ func (h *AdminHandler) UpdateExercise(c *gin.Context) {
 	}
 	if body.SortOrder != nil {
 		set["sortOrder"] = *body.SortOrder
+	}
+	if body.Description != nil {
+		set["description"] = *body.Description
+	}
+	if body.Article != nil {
+		set["article"] = *body.Article
+	}
+	if body.Example != nil {
+		set["example"] = *body.Example
+	}
+	if body.VideoURL != nil {
+		set["videoUrl"] = *body.VideoURL
+	}
+	if body.Materials != nil {
+		set["materials"] = *body.Materials
+	}
+	if body.Language != nil {
+		set["language"] = *body.Language
+	}
+	if body.StarterCode != nil {
+		set["starterCode"] = *body.StarterCode
+	}
+	if body.SolutionFileName != nil {
+		set["solutionFileName"] = *body.SolutionFileName
+	}
+	if body.Tests != nil {
+		set["tests"] = *body.Tests
+	}
+	if body.Hints != nil {
+		set["hints"] = *body.Hints
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()

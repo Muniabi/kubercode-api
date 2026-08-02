@@ -66,6 +66,7 @@ func ensureDemoContent(ctx context.Context, store *db.Store) error {
 	var existing models.Track
 	err := store.Tracks.FindOne(ctx, bson.M{"slug": "javascript"}).Decode(&existing)
 	if err == nil {
+		backfillDemoExercises(ctx, store, existing.ID)
 		log.Printf("seed: demo track javascript already present")
 		return nil
 	}
@@ -116,16 +117,13 @@ func ensureDemoContent(ctx context.Context, store *db.Store) error {
 	moduleID := modRes.InsertedID.(primitive.ObjectID)
 
 	exercises := []models.Exercise{
-		{
-			ModuleID: moduleID, TrackID: trackID,
-			Title: "Hello, World!", Type: models.ExerciseTutorial, SortOrder: 1,
-			CreatedAt: now, UpdatedAt: now,
-		},
+		tutorialHelloWorld(moduleID, trackID, now),
 		{
 			ModuleID: moduleID, TrackID: trackID,
 			Title: "Умная сумма чисел", Type: models.ExercisePractice, SortOrder: 2,
 			CreatedAt: now, UpdatedAt: now,
 		},
+		practiceCounter(moduleID, trackID, now),
 	}
 	docs := make([]interface{}, len(exercises))
 	for i := range exercises {
@@ -149,8 +147,86 @@ func ensureDemoContent(ctx context.Context, store *db.Store) error {
 	}
 
 	_, _ = store.Tracks.UpdateOne(ctx, bson.M{"_id": trackID}, bson.M{
-		"$set": bson.M{"modulesCount": 1, "exerciseCount": 2, "updatedAt": time.Now().UTC()},
+		"$set": bson.M{"modulesCount": 1, "exerciseCount": 3, "updatedAt": time.Now().UTC()},
 	})
-	log.Printf("seed: created demo javascript track + module + 2 exercises + resource")
+	log.Printf("seed: created demo javascript track + module + 3 exercises + resource")
 	return nil
+}
+
+func tutorialHelloWorld(moduleID, trackID primitive.ObjectID, now time.Time) models.Exercise {
+	return models.Exercise{
+		ModuleID: moduleID, TrackID: trackID,
+		Title: "Hello, World!", Type: models.ExerciseTutorial, SortOrder: 1,
+		Description: "Короткое введение в JavaScript: что это за язык и зачем он нужен в вебе.",
+		Article: `## Добро пожаловать в JavaScript
+
+JavaScript — язык, который делает веб-страницы живыми: реагирует на клики, загружает данные и обновляет интерфейс без перезагрузки.
+
+В этом треке ты пойдёшь от простых идей к практике: сначала теория модуля, потом задачи с кодом.
+
+### Что важно запомнить
+
+1. Код выполняется в браузере (и на сервере — в Node.js).
+2. Функции и переменные — основные кирпичики.
+3. Ошибки — нормальная часть обучения: читай подсказки и пробуй снова.
+
+Когда будешь готов — нажми **Продолжить** и переходи к первой практике.`,
+		VideoURL: "https://www.youtube.com/embed/PkZNo7MFNFg",
+		Materials: []models.ExerciseMaterial{
+			{Title: "learn.javascript.ru — введение", URL: "https://learn.javascript.ru/intro", Note: "Русскоязычный учебник"},
+			{Title: "MDN: JavaScript", URL: "https://developer.mozilla.org/ru/docs/Web/JavaScript", Note: "Справочник"},
+		},
+		CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func practiceCounter(moduleID, trackID primitive.ObjectID, now time.Time) models.Exercise {
+	return models.Exercise{
+		ModuleID: moduleID, TrackID: trackID,
+		Title: "Счётчик вызовов", Type: models.ExercisePractice, SortOrder: 3,
+		Description: "Напиши функцию `createCounter`, которая возвращает функцию-счётчик. Каждый вызов счётчика должен увеличивать внутреннее значение на 1 и возвращать его.",
+		Example:     "const counter = createCounter();\ncounter(); // 1\ncounter(); // 2\ncounter(); // 3",
+		Language:    "javascript",
+		StarterCode: "function createCounter() {\n  let count = 0;\n  return function() {\n    count++;\n    return count;\n  };\n}",
+		SolutionFileName: "solution.js",
+		Tests: []models.TestCase{
+			{ID: "t1", Label: "Первый вызов возвращает 1", Code: "const c = createCounter(); if (c() !== 1) throw new Error('Ожидалось 1');"},
+			{ID: "t2", Label: "Второй вызов возвращает 2", Code: "const c = createCounter(); c(); if (c() !== 2) throw new Error('Ожидалось 2');"},
+			{ID: "t3", Label: "Раздельное состояние у разных счётчиков", Code: "const c1 = createCounter(); const c2 = createCounter(); c1(); if (c1() !== 2 || c2() !== 1) throw new Error('Изоляция не работает');"},
+		},
+		CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func backfillDemoExercises(ctx context.Context, store *db.Store, trackID primitive.ObjectID) {
+	var firstMod models.Module
+	if err := store.Modules.FindOne(ctx, bson.M{"trackId": trackID}).Decode(&firstMod); err != nil {
+		return
+	}
+	now := time.Now().UTC()
+
+	var hello models.Exercise
+	errHello := store.Exercises.FindOne(ctx, bson.M{"trackId": trackID, "title": "Hello, World!"}).Decode(&hello)
+	if errHello == nil && hello.Article == "" {
+		t := tutorialHelloWorld(firstMod.ID, trackID, now)
+		_, _ = store.Exercises.UpdateOne(ctx, bson.M{"_id": hello.ID}, bson.M{
+			"$set": bson.M{
+				"type":        models.ExerciseTutorial,
+				"description": t.Description,
+				"article":     t.Article,
+				"videoUrl":    t.VideoURL,
+				"materials":   t.Materials,
+				"updatedAt":   now,
+			},
+		})
+		log.Printf("seed: backfilled theory content for Hello, World!")
+	}
+
+	var counterEx models.Exercise
+	errEx := store.Exercises.FindOne(ctx, bson.M{"trackId": trackID, "title": "Счётчик вызовов"}).Decode(&counterEx)
+	if errEx == mongo.ErrNoDocuments {
+		ex := practiceCounter(firstMod.ID, trackID, now)
+		_, _ = store.Exercises.InsertOne(ctx, ex)
+		log.Printf("seed: added 'Счётчик вызовов' exercise to existing javascript track")
+	}
 }

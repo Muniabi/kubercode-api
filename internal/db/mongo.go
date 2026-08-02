@@ -17,8 +17,10 @@ type Store struct {
 	Tokens    *mongo.Collection
 	Tracks    *mongo.Collection
 	Modules   *mongo.Collection
-	Exercises *mongo.Collection
-	Resources *mongo.Collection
+	Exercises    *mongo.Collection
+	Resources    *mongo.Collection
+	Progress     *mongo.Collection
+	Enrollments  *mongo.Collection
 }
 
 func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
@@ -41,8 +43,10 @@ func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
 		Tokens:    database.Collection("refresh_tokens"),
 		Tracks:    database.Collection("tracks"),
 		Modules:   database.Collection("modules"),
-		Exercises: database.Collection("exercises"),
-		Resources: database.Collection("resources"),
+		Exercises:   database.Collection("exercises"),
+		Resources:   database.Collection("resources"),
+		Progress:    database.Collection("exercise_progress"),
+		Enrollments: database.Collection("track_enrollments"),
 	}
 
 	if err := store.ensureIndexes(ctx); err != nil {
@@ -104,6 +108,22 @@ func (s *Store) ensureIndexes(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("resources trackId index: %w", err)
+	}
+
+	_, err = s.Progress.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "userId", Value: 1}, {Key: "exerciseId", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	})
+	if err != nil {
+		return fmt.Errorf("progress userId_exerciseId index: %w", err)
+	}
+
+	_, err = s.Enrollments.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "userId", Value: 1}, {Key: "trackId", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	})
+	if err != nil {
+		return fmt.Errorf("enrollments userId_trackId index: %w", err)
 	}
 
 	return nil

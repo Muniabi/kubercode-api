@@ -54,12 +54,18 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 
 		v1.GET("/tracks", tracksH.ListPublic)
 		v1.GET("/tracks/:slug", tracksH.GetBySlug)
+		v1.GET("/tracks/:slug/exercises/:exerciseId", tracksH.GetExerciseDetail)
 
 		authed := v1.Group("")
 		authed.Use(authSvc.Middleware())
 		{
 			authed.GET("/me", authH.Me)
 			authed.PATCH("/me", authH.UpdateMe)
+			authed.GET("/me/progress", tracksH.GetProgress)
+			authed.PUT("/me/progress/exercises/:exerciseId", tracksH.UpdateProgress)
+			authed.GET("/me/enrollments", tracksH.ListEnrollments)
+			authed.POST("/me/enrollments", tracksH.Enroll)
+			authed.GET("/me/enrollments/by-track/:trackId", tracksH.GetEnrollmentByTrack)
 
 			admin := authed.Group("/admin")
 			admin.Use(auth.RequireAdmin())

@@ -67,14 +67,55 @@ const (
 	ExercisePractice ExerciseType = "practice"
 )
 
+type TestCase struct {
+	ID    string `bson:"id" json:"id"`
+	Label string `bson:"label" json:"label"`
+	Code  string `bson:"code" json:"code"`
+}
+
+type ExerciseMaterial struct {
+	Title string `bson:"title" json:"title"`
+	URL   string `bson:"url" json:"url"`
+	Note  string `bson:"note,omitempty" json:"note,omitempty"`
+}
+
 type Exercise struct {
+	ID               primitive.ObjectID  `bson:"_id,omitempty" json:"id"`
+	ModuleID         primitive.ObjectID  `bson:"moduleId" json:"moduleId"`
+	TrackID          primitive.ObjectID  `bson:"trackId" json:"trackId"`
+	Title            string              `bson:"title" json:"title"`
+	Type             ExerciseType        `bson:"type" json:"type"`
+	SortOrder        int                 `bson:"sortOrder" json:"sortOrder"`
+	Description      string              `bson:"description,omitempty" json:"description,omitempty"`
+	Article          string              `bson:"article,omitempty" json:"article,omitempty"`
+	Example          string              `bson:"example,omitempty" json:"example,omitempty"`
+	VideoURL         string              `bson:"videoUrl,omitempty" json:"videoUrl,omitempty"`
+	Materials        []ExerciseMaterial  `bson:"materials,omitempty" json:"materials,omitempty"`
+	Language         string              `bson:"language,omitempty" json:"language,omitempty"`
+	StarterCode      string              `bson:"starterCode,omitempty" json:"starterCode,omitempty"`
+	SolutionFileName string              `bson:"solutionFileName,omitempty" json:"solutionFileName,omitempty"`
+	Tests            []TestCase          `bson:"tests,omitempty" json:"tests,omitempty"`
+	Hints            []string            `bson:"hints,omitempty" json:"hints,omitempty"`
+	DeletedAt        *time.Time          `bson:"deletedAt,omitempty" json:"deletedAt,omitempty"`
+	CreatedAt        time.Time           `bson:"createdAt" json:"createdAt"`
+	UpdatedAt        time.Time           `bson:"updatedAt" json:"updatedAt"`
+}
+
+type UserExerciseProgress struct {
+	ID         primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID     primitive.ObjectID `bson:"userId" json:"userId"`
+	TrackID    primitive.ObjectID `bson:"trackId" json:"trackId"`
+	ExerciseID primitive.ObjectID `bson:"exerciseId" json:"exerciseId"`
+	Status     string             `bson:"status" json:"status"`
+	Code       string             `bson:"code,omitempty" json:"code,omitempty"`
+	UpdatedAt  time.Time          `bson:"updatedAt" json:"updatedAt"`
+}
+
+type TrackEnrollment struct {
 	ID        primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	ModuleID  primitive.ObjectID `bson:"moduleId" json:"moduleId"`
+	UserID    primitive.ObjectID `bson:"userId" json:"userId"`
 	TrackID   primitive.ObjectID `bson:"trackId" json:"trackId"`
-	Title     string             `bson:"title" json:"title"`
-	Type      ExerciseType       `bson:"type" json:"type"`
-	SortOrder int                `bson:"sortOrder" json:"sortOrder"`
-	DeletedAt *time.Time         `bson:"deletedAt,omitempty" json:"deletedAt,omitempty"`
+	Status    string             `bson:"status" json:"status"`
 	CreatedAt time.Time          `bson:"createdAt" json:"createdAt"`
 	UpdatedAt time.Time          `bson:"updatedAt" json:"updatedAt"`
 }
