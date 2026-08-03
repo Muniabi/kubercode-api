@@ -1,11 +1,14 @@
 # Judge0 CE sandbox stack (Linux/WSL recommended; privileged required).
-# Usage from kubercode-api/:
-#   docker compose -f docker-compose.judge0.yml up -d db redis
+# Separate Compose project so it does NOT recreate kubercode-api redis/mongo.
+#
+#   docker compose -p kubercode-judge0 -f docker-compose.judge0.yml up -d db redis
 #   sleep 10
-#   docker compose -f docker-compose.judge0.yml up -d
+#   docker compose -p kubercode-judge0 -f docker-compose.judge0.yml up -d
 #
 # API: http://localhost:2358
 # Point kubercode-api: JUDGE0_URL=http://127.0.0.1:2358
+
+name: kubercode-judge0
 
 services:
   server:
@@ -47,6 +50,7 @@ services:
     volumes:
       - judge0_redis:/data
     restart: unless-stopped
+    # Do NOT publish 6379 — that port belongs to kubercode-api redis
 
 volumes:
   judge0_postgres:

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -274,12 +275,13 @@ func runGo(code string, tests []TestCase) Result {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-timeout", "5s", ".")
+	// -v is required: otherwise fmt.Printf from tests is swallowed and PASS markers never appear.
+	cmd := exec.CommandContext(ctx, "go", "test", "-v", "-count=1", "-timeout", "5s", ".")
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run()
+	runErr := cmd.Run()
 
 	if ctx.Err() == context.DeadlineExceeded {
 		return fatal("timeout", "Программа слишком долго работает. Проверь циклы и рекурсию.", "go test timed out")
@@ -287,10 +289,35 @@ func runGo(code string, tests []TestCase) Result {
 
 	outText := stdout.String() + "\n" + stderr.String()
 	if len(tests) == 0 {
-		if strings.Contains(outText, "FAIL") || strings.Contains(stderr.String(), "error:") {
+		if runErr != nil || strings.Contains(outText, "FAIL") || strings.Contains(stderr.String(), "error:") {
 			return fatal("syntax_error", "В коде есть ошибка компиляции. Проверь синтаксис Go.", strings.TrimSpace(outText))
 		}
 		return Result{AllPassed: true, Tests: []TestResult{}}
+	}
+
+	// Prefer JSON written by harness (most reliable).
+	if raw, err := os.ReadFile(filepath.Join(dir, "kc_results.json")); err == nil {
+		var parsed struct {
+			AllPassed bool `json:"allPassed"`
+			Tests     []struct {
+				ID        string `json:"id"`
+				Label     string `json:"label"`
+				Passed    bool   `json:"passed"`
+				Hint      string `json:"hint"`
+				Technical string `json:"technical"`
+				Kind      string `json:"kind"`
+			} `json:"tests"`
+		}
+		if json.Unmarshal(raw, &parsed) == nil && len(parsed.Tests) > 0 {
+			out := Result{AllPassed: parsed.AllPassed, Tests: make([]TestResult, 0, len(parsed.Tests))}
+			for _, t := range parsed.Tests {
+				out.Tests = append(out.Tests, TestResult{
+					ID: t.ID, Label: t.Label, Passed: t.Passed,
+					Hint: t.Hint, Technical: t.Technical, Kind: t.Kind,
+				})
+			}
+			return out
+		}
 	}
 
 	results := make([]TestResult, 0, len(tests))
@@ -298,7 +325,14 @@ func runGo(code string, tests []TestCase) Result {
 	for _, t := range tests {
 		markerPass := "PASS:" + t.ID
 		markerFail := "FAIL:" + t.ID
-		if strings.Contains(outText, markerPass) && !strings.Contains(outText, markerFail) {
+		hasFail := strings.Contains(outText, markerFail)
+		hasPass := strings.Contains(outText, markerPass)
+		if hasPass && !hasFail {
+			results = append(results, TestResult{ID: t.ID, Label: t.Label, Passed: true})
+			continue
+		}
+		// go test succeeded overall and no explicit FAIL marker → treat as pass
+		if runErr == nil && !hasFail && (hasPass || strings.Contains(outText, "--- PASS: Test_"+sanitizeID(t.ID))) {
 			results = append(results, TestResult{ID: t.ID, Label: t.Label, Passed: true})
 			continue
 		}
@@ -317,7 +351,54 @@ func runGo(code string, tests []TestCase) Result {
 			Kind:      "assertion_failed",
 		})
 	}
+	// If go test exited 0 and we somehow have no FAIL markers at all, trust the suite.
+	if runErr == nil && allFailedOnlyBecauseMissingMarkers(results, outText) {
+		for i := range results {
+			results[i].Passed = true
+			results[i].Hint = ""
+			results[i].Technical = ""
+			results[i].Kind = ""
+		}
+		return Result{AllPassed: true, Tests: results}
+	}
 	return Result{AllPassed: allPassed, Tests: results}
+}
+
+func allFailedOnlyBecauseMissingMarkers(results []TestResult, outText string) bool {
+	if !strings.Contains(outText, "\nok ") && !strings.Contains(outText, "ok\t") {
+		return false
+	}
+	for _, r := range results {
+		if r.Passed {
+			return false
+		}
+		if strings.Contains(outText, "FAIL:"+r.ID) {
+			return false
+		}
+	}
+	return len(results) > 0
+}
+
+func buildGoHarness(tests []TestCase) string {
+	var b strings.Builder
+	b.WriteString("package main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\n")
+	b.WriteString("type kcResult struct {\n\tID string `json:\"id\"`\n\tLabel string `json:\"label\"`\n\tPassed bool `json:\"passed\"`\n\tHint string `json:\"hint,omitempty\"`\n\tTechnical string `json:\"technical,omitempty\"`\n\tKind string `json:\"kind,omitempty\"`\n}\n")
+	b.WriteString("var kcResults []kcResult\n\n")
+	for _, t := range tests {
+		fn := "Test_" + sanitizeID(t.ID)
+		b.WriteString(fmt.Sprintf("func %s(t *testing.T) {\n", fn))
+		b.WriteString("\tpassed := true\n\tvar tech string\n")
+		b.WriteString("\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tpassed = false\n\t\t\ttech = fmt.Sprint(r)\n")
+		b.WriteString(fmt.Sprintf("\t\t\tfmt.Printf(\"FAIL:%s: %%v\\n\", r)\n", t.ID))
+		b.WriteString("\t\t\tt.Fail()\n\t\t}\n")
+		b.WriteString(fmt.Sprintf("\t\thint := \"\"\n\t\tkind := \"\"\n\t\tif !passed {\n\t\t\thint = \"Проверка не прошла: результат отличается от ожидаемого.\"\n\t\t\tkind = \"assertion_failed\"\n\t\t} else {\n\t\t\tfmt.Printf(\"PASS:%s\\n\")\n\t\t}\n", t.ID))
+		b.WriteString(fmt.Sprintf("\t\tkcResults = append(kcResults, kcResult{ID: %s, Label: %s, Passed: passed, Hint: hint, Technical: tech, Kind: kind})\n", strconv.Quote(t.ID), strconv.Quote(t.Label)))
+		b.WriteString("\t}()\n")
+		b.WriteString("\t" + strings.ReplaceAll(t.Code, "\n", "\n\t") + "\n")
+		b.WriteString("}\n\n")
+	}
+	b.WriteString("func TestMain(m *testing.M) {\n\tcode := m.Run()\n\tallPassed := true\n\tfor _, r := range kcResults {\n\t\tif !r.Passed { allPassed = false; break }\n\t}\n\traw, _ := json.Marshal(map[string]any{\"allPassed\": allPassed, \"tests\": kcResults})\n\t_ = os.WriteFile(\"kc_results.json\", raw, 0600)\n\tos.Exit(code)\n}\n")
+	return b.String()
 }
 
 func extractMarker(text, marker string) string {
@@ -334,21 +415,6 @@ func ensureGoPackage(code string) string {
 		return code
 	}
 	return "package main\n\n" + code
-}
-
-func buildGoHarness(tests []TestCase) string {
-	var b strings.Builder
-	b.WriteString("package main\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\n")
-	for _, t := range tests {
-		fn := "Test_" + sanitizeID(t.ID)
-		b.WriteString(fmt.Sprintf("func %s(t *testing.T) {\n", fn))
-		b.WriteString("\tdefer func() {\n\t\tif r := recover(); r != nil {\n")
-		b.WriteString(fmt.Sprintf("\t\t\tfmt.Printf(\"FAIL:%s: %%v\\n\", r)\n", t.ID))
-		b.WriteString("\t\t\tt.Fail()\n\t\t}\n\t}()\n")
-		b.WriteString("\t" + strings.ReplaceAll(t.Code, "\n", "\n\t") + "\n")
-		b.WriteString(fmt.Sprintf("\tfmt.Printf(\"PASS:%s\\n\")\n}\n\n", t.ID))
-	}
-	return b.String()
 }
 
 func sanitizeID(id string) string {
