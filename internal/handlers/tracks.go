@@ -8,6 +8,7 @@ import (
 	"github.com/Muniabi/kubercode-api/internal/auth"
 	"github.com/Muniabi/kubercode-api/internal/db"
 	"github.com/Muniabi/kubercode-api/internal/models"
+	"github.com/Muniabi/kubercode-api/internal/runner"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -15,7 +16,8 @@ import (
 )
 
 type TracksHandler struct {
-	Store *db.Store
+	Store  *db.Store
+	Runner *runner.Pool
 }
 
 type moduleWithExercises struct {
@@ -247,8 +249,45 @@ func (h *TracksHandler) GetExerciseDetail(c *gin.Context) {
 		key = module.ID.Hex()
 	}
 
+	moduleIDs := make([]string, 0, len(moduleExercises))
+	for _, ex := range moduleExercises {
+		moduleIDs = append(moduleIDs, ex.ID.Hex())
+	}
+
+	publicTests := make([]gin.H, 0, len(targetEx.Tests))
+	for _, t := range targetEx.Tests {
+		publicTests = append(publicTests, gin.H{
+			"id":    t.ID,
+			"label": t.Label,
+		})
+	}
+
+	points := targetEx.Points
+	if points <= 0 {
+		if targetEx.Type == models.ExerciseTutorial {
+			points = 5
+		} else {
+			points = 10
+		}
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"exercise": targetEx,
+		"exercise": gin.H{
+			"id":               targetEx.ID.Hex(),
+			"title":            targetEx.Title,
+			"type":             targetEx.Type,
+			"description":      targetEx.Description,
+			"article":          targetEx.Article,
+			"example":          targetEx.Example,
+			"videoUrl":         targetEx.VideoURL,
+			"materials":        targetEx.Materials,
+			"language":         targetEx.Language,
+			"starterCode":      targetEx.StarterCode,
+			"solutionFileName": targetEx.SolutionFileName,
+			"tests":            publicTests,
+			"hints":            targetEx.Hints,
+			"points":           points,
+		},
 		"track": gin.H{
 			"id":    track.ID.Hex(),
 			"slug":  track.Slug,
@@ -264,6 +303,7 @@ func (h *TracksHandler) GetExerciseDetail(c *gin.Context) {
 			"totalInModule": len(moduleExercises),
 			"prevId":        prevID,
 			"nextId":        nextID,
+			"exerciseIds":   moduleIDs,
 		},
 	})
 }
@@ -338,9 +378,9 @@ func (h *TracksHandler) UpdateProgress(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
+	now := time.Now().UTC()
 	set := bson.M{
-		"status":    body.Status,
-		"updatedAt": time.Now().UTC(),
+		"updatedAt": now,
 	}
 	if body.Code != "" {
 		set["code"] = body.Code
@@ -349,6 +389,15 @@ func (h *TracksHandler) UpdateProgress(c *gin.Context) {
 		if tid, err := primitive.ObjectIDFromHex(body.TrackID); err == nil {
 			set["trackId"] = tid
 		}
+	}
+
+	// Never downgrade completed → started
+	var existing models.UserExerciseProgress
+	err = h.Store.Progress.FindOne(ctx, bson.M{"userId": userID, "exerciseId": exID}).Decode(&existing)
+	if err == nil && existing.Status == "completed" && body.Status == "started" {
+		set["status"] = "completed"
+	} else {
+		set["status"] = body.Status
 	}
 
 	opts := options.Update().SetUpsert(true)
@@ -363,5 +412,12 @@ func (h *TracksHandler) UpdateProgress(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"ok": true, "status": body.Status})
+	if set["status"] == "completed" {
+		var ex models.Exercise
+		if err := h.Store.Exercises.FindOne(ctx, bson.M{"_id": exID}).Decode(&ex); err == nil {
+			_ = h.awardCompletion(ctx, userID, ex, body.Code)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"ok": true, "status": set["status"]})
 }

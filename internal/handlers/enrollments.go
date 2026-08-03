@@ -64,12 +64,87 @@ func (h *TracksHandler) ListEnrollments(c *gin.Context) {
 			"updatedAt":          en.UpdatedAt,
 			"track":              track,
 			"progressPercent":    pct,
+			"points":             en.Points,
 			"firstExerciseId":    firstExerciseID,
 			"continueExerciseId": continueExerciseID,
 		})
 	}
 
 	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+func (h *TracksHandler) GetMyStats(c *gin.Context) {
+	userID, err := auth.UserIDFromContext(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	defer cancel()
+
+	cur, err := h.Store.Enrollments.Find(ctx, bson.M{"userId": userID})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "db error"})
+		return
+	}
+	defer cur.Close(ctx)
+	var enrollments []models.TrackEnrollment
+	_ = cur.All(ctx, &enrollments)
+
+	totalPoints := 0
+	tracksCompleted := 0
+	for _, en := range enrollments {
+		totalPoints += en.Points
+		_, _, pct := h.trackLearningPointers(ctx, userID, en.TrackID)
+		if pct >= 100 {
+			tracksCompleted++
+		}
+	}
+
+	progCur, err := h.Store.Progress.Find(ctx, bson.M{
+		"userId": userID,
+		"status": "completed",
+	})
+	streakDays := 0
+	if err == nil {
+		var items []models.UserExerciseProgress
+		_ = progCur.All(ctx, &items)
+		_ = progCur.Close(ctx)
+		streakDays = computeStreakDays(items)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"streakDays":      streakDays,
+		"totalPoints":     totalPoints,
+		"tracksCompleted": tracksCompleted,
+		"tracksTotal":     len(enrollments),
+	})
+}
+
+func computeStreakDays(items []models.UserExerciseProgress) int {
+	if len(items) == 0 {
+		return 0
+	}
+	days := map[string]struct{}{}
+	for _, p := range items {
+		days[p.UpdatedAt.UTC().Format("2006-01-02")] = struct{}{}
+	}
+	streak := 0
+	day := time.Now().UTC().Truncate(24 * time.Hour)
+	for {
+		key := day.Format("2006-01-02")
+		if _, ok := days[key]; !ok {
+			// allow starting from yesterday if nothing today
+			if streak == 0 && day.Equal(time.Now().UTC().Truncate(24*time.Hour)) {
+				day = day.Add(-24 * time.Hour)
+				continue
+			}
+			break
+		}
+		streak++
+		day = day.Add(-24 * time.Hour)
+	}
+	return streak
 }
 
 func (h *TracksHandler) Enroll(c *gin.Context) {

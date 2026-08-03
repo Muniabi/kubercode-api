@@ -8,6 +8,7 @@ import (
 	"github.com/Muniabi/kubercode-api/internal/config"
 	"github.com/Muniabi/kubercode-api/internal/db"
 	"github.com/Muniabi/kubercode-api/internal/handlers"
+	"github.com/Muniabi/kubercode-api/internal/runner"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
@@ -26,7 +27,8 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 
 	authSvc := auth.NewService(cfg)
 	authH := &handlers.AuthHandler{Store: store, Auth: authSvc}
-	tracksH := &handlers.TracksHandler{Store: store}
+	runPool := runner.NewPool(4)
+	tracksH := &handlers.TracksHandler{Store: store, Runner: runPool}
 	adminH := &handlers.AdminHandler{Store: store}
 
 	r.GET("/", func(c *gin.Context) {
@@ -66,6 +68,8 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 			authed.GET("/me/enrollments", tracksH.ListEnrollments)
 			authed.POST("/me/enrollments", tracksH.Enroll)
 			authed.GET("/me/enrollments/by-track/:trackId", tracksH.GetEnrollmentByTrack)
+			authed.GET("/me/stats", tracksH.GetMyStats)
+			authed.POST("/exercises/:exerciseId/run", tracksH.RunExercise)
 
 			admin := authed.Group("/admin")
 			admin.Use(auth.RequireAdmin())

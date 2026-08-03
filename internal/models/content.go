@@ -96,19 +96,21 @@ type Exercise struct {
 	SolutionFileName string              `bson:"solutionFileName,omitempty" json:"solutionFileName,omitempty"`
 	Tests            []TestCase          `bson:"tests,omitempty" json:"tests,omitempty"`
 	Hints            []string            `bson:"hints,omitempty" json:"hints,omitempty"`
+	Points           int                 `bson:"points,omitempty" json:"points,omitempty"`
 	DeletedAt        *time.Time          `bson:"deletedAt,omitempty" json:"deletedAt,omitempty"`
 	CreatedAt        time.Time           `bson:"createdAt" json:"createdAt"`
 	UpdatedAt        time.Time           `bson:"updatedAt" json:"updatedAt"`
 }
 
 type UserExerciseProgress struct {
-	ID         primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	UserID     primitive.ObjectID `bson:"userId" json:"userId"`
-	TrackID    primitive.ObjectID `bson:"trackId" json:"trackId"`
-	ExerciseID primitive.ObjectID `bson:"exerciseId" json:"exerciseId"`
-	Status     string             `bson:"status" json:"status"`
-	Code       string             `bson:"code,omitempty" json:"code,omitempty"`
-	UpdatedAt  time.Time          `bson:"updatedAt" json:"updatedAt"`
+	ID            primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID        primitive.ObjectID `bson:"userId" json:"userId"`
+	TrackID       primitive.ObjectID `bson:"trackId" json:"trackId"`
+	ExerciseID    primitive.ObjectID `bson:"exerciseId" json:"exerciseId"`
+	Status        string             `bson:"status" json:"status"`
+	Code          string             `bson:"code,omitempty" json:"code,omitempty"`
+	PointsAwarded int                `bson:"pointsAwarded,omitempty" json:"pointsAwarded,omitempty"`
+	UpdatedAt     time.Time          `bson:"updatedAt" json:"updatedAt"`
 }
 
 type TrackEnrollment struct {
@@ -116,6 +118,7 @@ type TrackEnrollment struct {
 	UserID    primitive.ObjectID `bson:"userId" json:"userId"`
 	TrackID   primitive.ObjectID `bson:"trackId" json:"trackId"`
 	Status    string             `bson:"status" json:"status"`
+	Points    int                `bson:"points,omitempty" json:"points,omitempty"`
 	CreatedAt time.Time          `bson:"createdAt" json:"createdAt"`
 	UpdatedAt time.Time          `bson:"updatedAt" json:"updatedAt"`
 }

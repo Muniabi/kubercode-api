@@ -29,6 +29,7 @@ type exerciseBody struct {
 	SolutionFileName *string                    `json:"solutionFileName"`
 	Tests            *[]models.TestCase         `json:"tests"`
 	Hints            *[]string                  `json:"hints"`
+	Points           *int                       `json:"points"`
 }
 
 func (h *AdminHandler) ListExercises(c *gin.Context) {
@@ -211,6 +212,9 @@ func (h *AdminHandler) UpdateExercise(c *gin.Context) {
 	}
 	if body.Hints != nil {
 		set["hints"] = *body.Hints
+	}
+	if body.Points != nil {
+		set["points"] = *body.Points
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
