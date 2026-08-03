@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+bin/
+*.exe
+*.test
+*.out
+vendor/
+node_modules/
+*.md
+.idea/
+.vscode/
+docker-compose*.yml
+judge0.conf

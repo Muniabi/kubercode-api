@@ -259,9 +259,9 @@ func practiceCounter(moduleID, trackID primitive.ObjectID, now time.Time) models
 		StarterCode: "function createCounter() {\n  // твой код\n}\n",
 		SolutionFileName: "solution.js",
 		Tests: []models.TestCase{
-			{ID: "t1", Label: "Первый вызов возвращает 1", Code: "const c = createCounter(); const v = c(); if (v !== 1) throw new Error('Ожидалось 1, получили ' + v);"},
-			{ID: "t2", Label: "Второй вызов возвращает 2", Code: "const c = createCounter(); c(); const v = c(); if (v !== 2) throw new Error('Ожидалось 2, получили ' + v);"},
-			{ID: "t3", Label: "Раздельное состояние у разных счётчиков", Code: "const c1 = createCounter(); const c2 = createCounter(); c1(); if (c1() !== 2 || c2() !== 1) throw new Error('Изоляция не работает');"},
+			{ID: "t1", Label: "Первый вызов возвращает 1", Code: "const c = createCounter(); if (typeof c !== 'function') throw new Error('createCounter должен вернуть функцию, получили ' + typeof c); const v = c(); if (v !== 1) throw new Error('Ожидалось 1, получили ' + String(v));"},
+			{ID: "t2", Label: "Второй вызов возвращает 2", Code: "const c = createCounter(); if (typeof c !== 'function') throw new Error('createCounter должен вернуть функцию'); c(); const v = c(); if (v !== 2) throw new Error('Ожидалось 2, получили ' + String(v));"},
+			{ID: "t3", Label: "Раздельное состояние у разных счётчиков", Code: "const c1 = createCounter(); const c2 = createCounter(); if (typeof c1 !== 'function' || typeof c2 !== 'function') throw new Error('createCounter должен вернуть функцию'); c1(); const a = c1(); const b = c2(); if (a !== 2 || b !== 1) throw new Error('Ожидалось c1=2 и c2=1, получили c1=' + a + ', c2=' + b);"},
 		},
 		CreatedAt: now, UpdatedAt: now,
 	}

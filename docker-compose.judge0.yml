@@ -25,7 +25,7 @@ services:
 
   worker:
     image: judge0/judge0:1.13.1
-    command: ["./scripts/worker"]
+    command: ["./scripts/workers"]
     volumes:
       - ./judge0.conf:/judge0.conf:ro
     privileged: true
