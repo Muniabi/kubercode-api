@@ -23,6 +23,7 @@ type RunTestResult struct {
 	Hint      string `bson:"hint,omitempty" json:"hint,omitempty"`
 	Technical string `bson:"technical,omitempty" json:"technical,omitempty"`
 	Kind      string `bson:"kind,omitempty" json:"kind,omitempty"`
+	Output    string `bson:"output,omitempty" json:"output,omitempty"`
 }
 
 type RunErrorDetail struct {

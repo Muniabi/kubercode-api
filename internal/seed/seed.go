@@ -298,8 +298,8 @@ func practiceGoHello(moduleID, trackID primitive.ObjectID, now time.Time) models
 		StarterCode: "package main\n\nfunc Greet(name string) string {\n\t// твой код\n\treturn \"\"\n}\n",
 		SolutionFileName: "solution.go",
 		Tests: []models.TestCase{
-			{ID: "t1", Label: "Greet(Ada) → Hello, Ada!", Code: "if Greet(\"Ada\") != \"Hello, Ada!\" { panic(\"ожидалось Hello, Ada!\") }"},
-			{ID: "t2", Label: "Greet(Go) → Hello, Go!", Code: "if Greet(\"Go\") != \"Hello, Go!\" { panic(\"ожидалось Hello, Go!\") }"},
+			{ID: "t1", Label: "Greet(Ada) → Hello, Ada!", Code: "if got := Greet(\"Ada\"); got != \"Hello, Ada!\" { panic(fmt.Sprintf(\"ожидалось Hello, Ada!, получили %q\", got)) }"},
+			{ID: "t2", Label: "Greet(Go) → Hello, Go!", Code: "if got := Greet(\"Go\"); got != \"Hello, Go!\" { panic(fmt.Sprintf(\"ожидалось Hello, Go!, получили %q\", got)) }"},
 		},
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -315,8 +315,8 @@ func practiceGoAdd(moduleID, trackID primitive.ObjectID, now time.Time) models.E
 		StarterCode: "package main\n\nfunc Add(a, b int) int {\n\t// твой код\n\treturn 0\n}\n",
 		SolutionFileName: "solution.go",
 		Tests: []models.TestCase{
-			{ID: "t1", Label: "Add(2, 3) = 5", Code: "if Add(2, 3) != 5 { panic(\"ожидалось 5\") }"},
-			{ID: "t2", Label: "Add(-1, 1) = 0", Code: "if Add(-1, 1) != 0 { panic(\"ожидалось 0\") }"},
+			{ID: "t1", Label: "Add(2, 3) = 5", Code: "if got := Add(2, 3); got != 5 { panic(fmt.Sprintf(\"ожидалось 5, получили %v\", got)) }"},
+			{ID: "t2", Label: "Add(-1, 1) = 0", Code: "if got := Add(-1, 1); got != 0 { panic(fmt.Sprintf(\"ожидалось 0, получили %v\", got)) }"},
 		},
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -372,24 +372,41 @@ func backfillJS(ctx context.Context, store *db.Store, trackID primitive.ObjectID
 }
 
 func backfillGo(ctx context.Context, store *db.Store, trackID primitive.ObjectID) {
-	count, _ := store.Exercises.CountDocuments(ctx, mergeActive(trackID))
-	if count > 0 {
-		return
-	}
 	var mod models.Module
 	if err := store.Modules.FindOne(ctx, bson.M{"trackId": trackID}).Decode(&mod); err != nil {
 		return
 	}
 	now := time.Now().UTC()
-	docs := []interface{}{
-		tutorialGoIntro(mod.ID, trackID, now),
-		practiceGoHello(mod.ID, trackID, now),
-		practiceGoAdd(mod.ID, trackID, now),
+	count, _ := store.Exercises.CountDocuments(ctx, mergeActive(trackID))
+	if count == 0 {
+		docs := []interface{}{
+			tutorialGoIntro(mod.ID, trackID, now),
+			practiceGoHello(mod.ID, trackID, now),
+			practiceGoAdd(mod.ID, trackID, now),
+		}
+		_, _ = store.Exercises.InsertMany(ctx, docs)
+		_, _ = store.Tracks.UpdateOne(ctx, bson.M{"_id": trackID}, bson.M{
+			"$set": bson.M{"exerciseCount": 3, "modulesCount": 1, "updatedAt": now},
+		})
+		return
 	}
-	_, _ = store.Exercises.InsertMany(ctx, docs)
-	_, _ = store.Tracks.UpdateOne(ctx, bson.M{"_id": trackID}, bson.M{
-		"$set": bson.M{"exerciseCount": 3, "modulesCount": 1, "updatedAt": now},
-	})
+
+	var greet models.Exercise
+	if err := store.Exercises.FindOne(ctx, bson.M{"trackId": trackID, "title": "Приветствие"}).Decode(&greet); err == nil {
+		ex := practiceGoHello(mod.ID, trackID, now)
+		_, _ = store.Exercises.UpdateOne(ctx, bson.M{"_id": greet.ID}, bson.M{"$set": bson.M{
+			"tests": ex.Tests, "starterCode": ex.StarterCode, "description": ex.Description,
+			"example": ex.Example, "points": ex.Points, "updatedAt": now,
+		}})
+	}
+	var add models.Exercise
+	if err := store.Exercises.FindOne(ctx, bson.M{"trackId": trackID, "title": "Сложение"}).Decode(&add); err == nil {
+		ex := practiceGoAdd(mod.ID, trackID, now)
+		_, _ = store.Exercises.UpdateOne(ctx, bson.M{"_id": add.ID}, bson.M{"$set": bson.M{
+			"tests": ex.Tests, "starterCode": ex.StarterCode, "description": ex.Description,
+			"example": ex.Example, "points": ex.Points, "updatedAt": now,
+		}})
+	}
 }
 
 func mergeActive(trackID primitive.ObjectID) bson.M {

@@ -103,7 +103,7 @@ func (w *Worker) process(ctx context.Context, jobIDHex string) error {
 	for _, t := range res.Tests {
 		outTests = append(outTests, models.RunTestResult{
 			ID: t.ID, Label: t.Label, Passed: t.Passed,
-			Hint: t.Hint, Technical: t.Technical, Kind: t.Kind,
+			Hint: t.Hint, Technical: t.Technical, Kind: t.Kind, Output: t.Output,
 		})
 	}
 	var runErr *models.RunErrorDetail

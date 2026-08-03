@@ -1,6 +1,7 @@
 package runner_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Muniabi/kubercode-api/internal/runner"
@@ -47,6 +48,37 @@ func TestJSSmartSum(t *testing.T) {
 		{ID: "t3", Label: "bad", Code: "if (smartSum(2, 'x') !== 0) throw new Error('Ожидалось 0');"},
 	}
 	res := engine.Execute(t.Context(), "javascript", code, tests)
+	if !res.AllPassed {
+		t.Fatalf("expected pass: %#v %#v", res.Tests, res.RunError)
+	}
+}
+
+func TestGoAddRichHint(t *testing.T) {
+	engine := &runner.Engine{Local: runner.NewPool(1)}
+	code := "package main\n\nfunc Add(a, b int) int {\n\treturn 0\n}\n"
+	tests := []runner.TestCase{
+		{ID: "t1", Label: "Add(2, 3) = 5", Code: "if got := Add(2, 3); got != 5 { panic(fmt.Sprintf(\"ожидалось 5, получили %v\", got)) }"},
+	}
+	res := engine.Execute(t.Context(), "go", code, tests)
+	if res.AllPassed {
+		t.Fatal("expected failure")
+	}
+	if len(res.Tests) != 1 || res.Tests[0].Passed {
+		t.Fatalf("unexpected: %#v", res.Tests)
+	}
+	if !strings.Contains(res.Tests[0].Hint, "получили") && !strings.Contains(res.Tests[0].Hint, "ожидалось") {
+		t.Fatalf("expected rich hint, got %q tech=%q", res.Tests[0].Hint, res.Tests[0].Technical)
+	}
+}
+
+func TestGoAddPasses(t *testing.T) {
+	engine := &runner.Engine{Local: runner.NewPool(1)}
+	code := "package main\n\nfunc Add(a, b int) int { return a + b }\n"
+	tests := []runner.TestCase{
+		{ID: "t1", Label: "Add(2, 3) = 5", Code: "if got := Add(2, 3); got != 5 { panic(fmt.Sprintf(\"ожидалось 5, получили %v\", got)) }"},
+		{ID: "t2", Label: "Add(-1, 1) = 0", Code: "if got := Add(-1, 1); got != 0 { panic(fmt.Sprintf(\"ожидалось 0, получили %v\", got)) }"},
+	}
+	res := engine.Execute(t.Context(), "go", code, tests)
 	if !res.AllPassed {
 		t.Fatalf("expected pass: %#v %#v", res.Tests, res.RunError)
 	}

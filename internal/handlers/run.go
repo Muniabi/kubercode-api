@@ -130,6 +130,9 @@ func (h *TracksHandler) GetRun(c *gin.Context) {
 	testsOut := make([]gin.H, 0, len(job.Tests))
 	for _, t := range job.Tests {
 		item := gin.H{"id": t.ID, "label": t.Label, "passed": t.Passed}
+		if t.Output != "" {
+			item["output"] = t.Output
+		}
 		if !t.Passed {
 			if t.Hint != "" {
 				item["hint"] = t.Hint

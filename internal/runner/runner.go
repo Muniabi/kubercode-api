@@ -27,6 +27,7 @@ type TestResult struct {
 	Hint      string `json:"hint,omitempty"`
 	Technical string `json:"technical,omitempty"`
 	Kind      string `json:"kind,omitempty"`
+	Output    string `json:"output,omitempty"`
 }
 
 type RunError struct {
@@ -159,6 +160,7 @@ function classify(msg) {
 }
 
 function hintFor(kind, msg) {
+  const text = String(msg || '');
   switch (kind) {
     case 'syntax_error':
       return 'В коде есть синтаксическая ошибка — проверь скобки, кавычки и точки с запятой.';
@@ -169,8 +171,9 @@ function hintFor(kind, msg) {
     case 'timeout':
       return 'Программа слишком долго работает. Часто так бывает из‑за бесконечного цикла.';
     default:
-      return msg && String(msg).includes('Ожидалось')
-        ? 'Проверка не прошла: результат отличается от ожидаемого.'
+      if (/ожидалось|получил/i.test(text)) return text;
+      return text
+        ? 'Проверка не прошла: ' + text
         : 'Проверка не прошла. Посмотри подробности ниже.';
   }
 }
@@ -180,14 +183,26 @@ try {
     new Function(payload.code)();
   } else {
     for (const t of payload.tests) {
+      const logs = [];
+      const originalLog = console.log;
+      console.log = (...args) => {
+        logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' '));
+        originalLog(...args);
+      };
       try {
         new Function('"use strict";\n' + payload.code + '\n' + t.code)();
-        results.push({ id: t.id, label: t.label, passed: true });
+        results.push({ id: t.id, label: t.label, passed: true, output: logs.join('\n') });
       } catch (e) {
         allPassed = false;
         const technical = e && e.message ? e.message : String(e);
         const kind = classify(technical);
-        results.push({ id: t.id, label: t.label, passed: false, hint: hintFor(kind, technical), technical, kind });
+        results.push({
+          id: t.id, label: t.label, passed: false,
+          hint: hintFor(kind, technical), technical, kind,
+          output: logs.join('\n'),
+        });
+      } finally {
+        console.log = originalLog;
       }
     }
   }
@@ -236,6 +251,7 @@ process.stdout.write(JSON.stringify({ allPassed, tests: results, runError }));
 			Hint      string `json:"hint"`
 			Technical string `json:"technical"`
 			Kind      string `json:"kind"`
+			Output    string `json:"output"`
 		} `json:"tests"`
 		RunError *struct {
 			Hint      string `json:"hint"`
@@ -251,7 +267,7 @@ process.stdout.write(JSON.stringify({ allPassed, tests: results, runError }));
 	for _, t := range parsed.Tests {
 		out.Tests = append(out.Tests, TestResult{
 			ID: t.ID, Label: t.Label, Passed: t.Passed,
-			Hint: t.Hint, Technical: t.Technical, Kind: t.Kind,
+			Hint: t.Hint, Technical: t.Technical, Kind: t.Kind, Output: t.Output,
 		})
 	}
 	if parsed.RunError != nil {
@@ -306,6 +322,7 @@ func runGo(code string, tests []TestCase) Result {
 				Hint      string `json:"hint"`
 				Technical string `json:"technical"`
 				Kind      string `json:"kind"`
+				Output    string `json:"output"`
 			} `json:"tests"`
 		}
 		if json.Unmarshal(raw, &parsed) == nil && len(parsed.Tests) > 0 {
@@ -313,7 +330,7 @@ func runGo(code string, tests []TestCase) Result {
 			for _, t := range parsed.Tests {
 				out.Tests = append(out.Tests, TestResult{
 					ID: t.ID, Label: t.Label, Passed: t.Passed,
-					Hint: t.Hint, Technical: t.Technical, Kind: t.Kind,
+					Hint: t.Hint, Technical: t.Technical, Kind: t.Kind, Output: t.Output,
 				})
 			}
 			return out
@@ -346,9 +363,10 @@ func runGo(code string, tests []TestCase) Result {
 		}
 		results = append(results, TestResult{
 			ID: t.ID, Label: t.Label, Passed: false,
-			Hint:      "Проверка не прошла: результат отличается от ожидаемого.",
+			Hint:      goFailureHint(tech),
 			Technical: tech,
 			Kind:      "assertion_failed",
+			Output:    truncateOutput(outText, 800),
 		})
 	}
 	// If go test exited 0 and we somehow have no FAIL markers at all, trust the suite.
@@ -381,8 +399,9 @@ func allFailedOnlyBecauseMissingMarkers(results []TestResult, outText string) bo
 
 func buildGoHarness(tests []TestCase) string {
 	var b strings.Builder
-	b.WriteString("package main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\n")
-	b.WriteString("type kcResult struct {\n\tID string `json:\"id\"`\n\tLabel string `json:\"label\"`\n\tPassed bool `json:\"passed\"`\n\tHint string `json:\"hint,omitempty\"`\n\tTechnical string `json:\"technical,omitempty\"`\n\tKind string `json:\"kind,omitempty\"`\n}\n")
+	b.WriteString("package main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n")
+	b.WriteString("type kcResult struct {\n\tID string `json:\"id\"`\n\tLabel string `json:\"label\"`\n\tPassed bool `json:\"passed\"`\n\tHint string `json:\"hint,omitempty\"`\n\tTechnical string `json:\"technical,omitempty\"`\n\tKind string `json:\"kind,omitempty\"`\n\tOutput string `json:\"output,omitempty\"`\n}\n")
+	b.WriteString("func kcHint(tech string) string {\n\tlow := strings.ToLower(tech)\n\tif strings.Contains(low, \"ожидалось\") || strings.Contains(low, \"получил\") {\n\t\treturn tech\n\t}\n\tif tech != \"\" {\n\t\treturn \"Проверка не прошла: \" + tech\n\t}\n\treturn \"Проверка не прошла: результат отличается от ожидаемого.\"\n}\n")
 	b.WriteString("var kcResults []kcResult\n\n")
 	for _, t := range tests {
 		fn := "Test_" + sanitizeID(t.ID)
@@ -391,14 +410,33 @@ func buildGoHarness(tests []TestCase) string {
 		b.WriteString("\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tpassed = false\n\t\t\ttech = fmt.Sprint(r)\n")
 		b.WriteString(fmt.Sprintf("\t\t\tfmt.Printf(\"FAIL:%s: %%v\\n\", r)\n", t.ID))
 		b.WriteString("\t\t\tt.Fail()\n\t\t}\n")
-		b.WriteString(fmt.Sprintf("\t\thint := \"\"\n\t\tkind := \"\"\n\t\tif !passed {\n\t\t\thint = \"Проверка не прошла: результат отличается от ожидаемого.\"\n\t\t\tkind = \"assertion_failed\"\n\t\t} else {\n\t\t\tfmt.Printf(\"PASS:%s\\n\")\n\t\t}\n", t.ID))
-		b.WriteString(fmt.Sprintf("\t\tkcResults = append(kcResults, kcResult{ID: %s, Label: %s, Passed: passed, Hint: hint, Technical: tech, Kind: kind})\n", strconv.Quote(t.ID), strconv.Quote(t.Label)))
+		b.WriteString(fmt.Sprintf("\t\thint := \"\"\n\t\tkind := \"\"\n\t\tif !passed {\n\t\t\thint = kcHint(tech)\n\t\t\tkind = \"assertion_failed\"\n\t\t} else {\n\t\t\tfmt.Printf(\"PASS:%s\\n\")\n\t\t}\n", t.ID))
+		b.WriteString(fmt.Sprintf("\t\tkcResults = append(kcResults, kcResult{ID: %s, Label: %s, Passed: passed, Hint: hint, Technical: tech, Kind: kind, Output: tech})\n", strconv.Quote(t.ID), strconv.Quote(t.Label)))
 		b.WriteString("\t}()\n")
 		b.WriteString("\t" + strings.ReplaceAll(t.Code, "\n", "\n\t") + "\n")
 		b.WriteString("}\n\n")
 	}
 	b.WriteString("func TestMain(m *testing.M) {\n\tcode := m.Run()\n\tallPassed := true\n\tfor _, r := range kcResults {\n\t\tif !r.Passed { allPassed = false; break }\n\t}\n\traw, _ := json.Marshal(map[string]any{\"allPassed\": allPassed, \"tests\": kcResults})\n\t_ = os.WriteFile(\"kc_results.json\", raw, 0600)\n\tos.Exit(code)\n}\n")
 	return b.String()
+}
+
+func goFailureHint(tech string) string {
+	low := strings.ToLower(tech)
+	if strings.Contains(low, "ожидалось") || strings.Contains(low, "получил") {
+		return tech
+	}
+	if tech != "" {
+		return "Проверка не прошла: " + tech
+	}
+	return "Проверка не прошла: результат отличается от ожидаемого."
+}
+
+func truncateOutput(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }
 
 func extractMarker(text, marker string) string {
