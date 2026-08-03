@@ -1,0 +1,53 @@
+# Judge0 CE sandbox stack (Linux/WSL recommended; privileged required).
+# Usage from kubercode-api/:
+#   docker compose -f docker-compose.judge0.yml up -d db redis
+#   sleep 10
+#   docker compose -f docker-compose.judge0.yml up -d
+#
+# API: http://localhost:2358
+# Point kubercode-api: JUDGE0_URL=http://127.0.0.1:2358
+
+services:
+  server:
+    image: judge0/judge0:1.13.1
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    ports:
+      - "2358:2358"
+    privileged: true
+    depends_on:
+      - db
+      - redis
+    restart: unless-stopped
+
+  worker:
+    image: judge0/judge0:1.13.1
+    command: ["./scripts/worker"]
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    privileged: true
+    depends_on:
+      - db
+      - redis
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: judge0_dev_password
+    volumes:
+      - judge0_postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - judge0_redis:/data
+    restart: unless-stopped
+
+volumes:
+  judge0_postgres:
+  judge0_redis:

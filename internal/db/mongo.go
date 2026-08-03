@@ -17,10 +17,11 @@ type Store struct {
 	Tokens    *mongo.Collection
 	Tracks    *mongo.Collection
 	Modules   *mongo.Collection
-	Exercises    *mongo.Collection
-	Resources    *mongo.Collection
-	Progress     *mongo.Collection
-	Enrollments  *mongo.Collection
+	Exercises   *mongo.Collection
+	Resources   *mongo.Collection
+	Progress    *mongo.Collection
+	Enrollments *mongo.Collection
+	RunJobs     *mongo.Collection
 }
 
 func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
@@ -47,6 +48,7 @@ func Connect(ctx context.Context, uri, dbName string) (*Store, error) {
 		Resources:   database.Collection("resources"),
 		Progress:    database.Collection("exercise_progress"),
 		Enrollments: database.Collection("track_enrollments"),
+		RunJobs:     database.Collection("run_jobs"),
 	}
 
 	if err := store.ensureIndexes(ctx); err != nil {
@@ -124,6 +126,20 @@ func (s *Store) ensureIndexes(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("enrollments userId_trackId index: %w", err)
+	}
+
+	_, err = s.RunJobs.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "userId", Value: 1}, {Key: "createdAt", Value: -1}},
+	})
+	if err != nil {
+		return fmt.Errorf("run_jobs userId index: %w", err)
+	}
+	_, err = s.RunJobs.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "createdAt", Value: 1}},
+		Options: options.Index().SetExpireAfterSeconds(60 * 60 * 24 * 7), // 7 days
+	})
+	if err != nil {
+		return fmt.Errorf("run_jobs TTL index: %w", err)
 	}
 
 	return nil

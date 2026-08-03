@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/Muniabi/kubercode-api/internal/config"
 	"github.com/Muniabi/kubercode-api/internal/db"
 	"github.com/Muniabi/kubercode-api/internal/handlers"
+	"github.com/Muniabi/kubercode-api/internal/queue"
 	"github.com/Muniabi/kubercode-api/internal/runner"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -27,9 +30,38 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 
 	authSvc := auth.NewService(cfg)
 	authH := &handlers.AuthHandler{Store: store, Auth: authSvc}
-	runPool := runner.NewPool(4)
-	tracksH := &handlers.TracksHandler{Store: store, Runner: runPool}
+
+	engine := &runner.Engine{
+		Local: runner.NewPool(cfg.RunnerWorkers),
+	}
+	if cfg.Judge0URL != "" {
+		engine.Judge0 = runner.NewJudge0Client(cfg.Judge0URL, cfg.Judge0Token)
+		log.Printf("judge0 enabled: %s", cfg.Judge0URL)
+	} else {
+		log.Printf("judge0 disabled (set JUDGE0_URL); using local sandbox for js/go")
+	}
+
+	tracksH := &handlers.TracksHandler{Store: store, Engine: engine}
 	adminH := &handlers.AdminHandler{Store: store}
+
+	rq, err := queue.Connect(cfg.RedisURL)
+	var jobQueue queue.JobQueue
+	if err != nil {
+		log.Printf("redis unavailable (%v) — using in-memory queue (dev)", err)
+		jobQueue = queue.NewMemoryQueue(128)
+	} else {
+		jobQueue = rq
+		log.Printf("redis queue connected: %s", cfg.RedisURL)
+	}
+	tracksH.Queue = jobQueue
+	worker := &queue.Worker{
+		Store:    store,
+		Queue:    jobQueue,
+		Engine:   engine,
+		Complete: tracksH,
+	}
+	worker.Start(context.Background(), cfg.RunnerWorkers)
+	log.Printf("run workers started (%d)", cfg.RunnerWorkers)
 
 	r.GET("/", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -44,6 +76,9 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 			"status":  "ok",
 			"service": "kubercode-api",
 			"time":    time.Now().UTC().Format(time.RFC3339),
+			"redis":   tracksH.Queue != nil,
+			"judge0":  cfg.Judge0URL != "",
+			"queue":   cfg.RedisURL,
 		})
 	})
 
@@ -69,7 +104,9 @@ func New(cfg config.Config, store *db.Store) *gin.Engine {
 			authed.POST("/me/enrollments", tracksH.Enroll)
 			authed.GET("/me/enrollments/by-track/:trackId", tracksH.GetEnrollmentByTrack)
 			authed.GET("/me/stats", tracksH.GetMyStats)
+			authed.GET("/me/leaderboard", tracksH.Leaderboard)
 			authed.POST("/exercises/:exerciseId/run", tracksH.RunExercise)
+			authed.GET("/runs/:jobId", tracksH.GetRun)
 
 			admin := authed.Group("/admin")
 			admin.Use(auth.RequireAdmin())

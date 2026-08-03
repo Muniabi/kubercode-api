@@ -3,11 +3,13 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Muniabi/kubercode-api/internal/auth"
 	"github.com/Muniabi/kubercode-api/internal/db"
 	"github.com/Muniabi/kubercode-api/internal/models"
+	"github.com/Muniabi/kubercode-api/internal/queue"
 	"github.com/Muniabi/kubercode-api/internal/runner"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
@@ -17,7 +19,11 @@ import (
 
 type TracksHandler struct {
 	Store  *db.Store
-	Runner *runner.Pool
+	Engine *runner.Engine
+	Queue  queue.JobQueue
+
+	rateMu sync.Mutex
+	rate   map[string][]time.Time
 }
 
 type moduleWithExercises struct {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,6 +18,10 @@ type Config struct {
 	RefreshTTL       time.Duration
 	CookieSecure     bool
 	SeedOnBoot       bool
+	RedisURL         string
+	Judge0URL        string
+	Judge0Token      string
+	RunnerWorkers    int
 }
 
 func Load() Config {
@@ -35,6 +40,13 @@ func Load() Config {
 		}
 	}
 
+	workers := 2
+	if v := getenv("RUNNER_WORKERS", "2"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			workers = n
+		}
+	}
+
 	return Config{
 		Port:             port,
 		CORSOrigins:      origins,
@@ -46,6 +58,10 @@ func Load() Config {
 		RefreshTTL:       parseDuration(getenv("REFRESH_TTL", "168h"), 168*time.Hour),
 		CookieSecure:     strings.EqualFold(getenv("COOKIE_SECURE", "false"), "true"),
 		SeedOnBoot:       strings.EqualFold(getenv("SEED_ON_BOOT", "true"), "true"),
+		RedisURL:         getenv("REDIS_URL", "redis://127.0.0.1:6379"),
+		Judge0URL:        getenv("JUDGE0_URL", ""),
+		Judge0Token:      getenv("JUDGE0_TOKEN", ""),
+		RunnerWorkers:    workers,
 	}
 }
 
